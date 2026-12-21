@@ -120,3 +120,23 @@ assert.equal(lines.length,2)
 assert.match(lines[1],/已删除/)
 assert.ok(!modelInput.includes('查看记忆'))
 console.log('Owner memory and page interaction PASS')
+
+const origin8='https://tanna-qne.github.io'
+function linkedRequest(body,key=OWNER,origin=origin8,method='POST'){
+ return worker.fetch(new Request('https://example.org/again',{method,headers:{Origin:origin,Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(body)}),env)
+}
+const preflight=await linkedRequest(undefined,OWNER,origin8,'OPTIONS')
+assert.equal(preflight.status,204)
+assert.equal(preflight.headers.get('Access-Control-Allow-Origin'),origin8)
+assert.equal((await linkedRequest({},OWNER,'https://other.example')).status,403)
+assert.equal((await linkedRequest({},DEVICE)).status,401)
+assert.deepEqual(await (await linkedRequest({check:true})).json(),{ready:true})
+const linkedBody={context:'{}',text:'来几张卡',turns:[]}
+assert.equal((await linkedRequest({...linkedBody,context:OWNER})).status,400)
+for(const result of [{tool_calls:[{name:'review',arguments:{count:2}}]},{choices:[{message:{tool_calls:[{function:{name:'review',arguments:'{"count":2}'}}]}}]}]){
+ env.AI.run=async(_,opts)=>{assert.equal(opts.tools.length,4);return result}
+ assert.deepEqual(await (await linkedRequest(linkedBody)).json(),{tool:'review',args:{count:2}})
+}
+env.AI.run=async()=>({tool_calls:[{name:'unknown',arguments:{}}]})
+assert.equal((await linkedRequest(linkedBody)).status,422)
+console.log('Linked chat access and suggestions PASS')
