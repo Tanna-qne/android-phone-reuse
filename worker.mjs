@@ -49,7 +49,7 @@ input,textarea{width:100%}button{background:#186648;color:white;white-space:nowr
 p{white-space:pre-wrap;overflow-wrap:anywhere;margin:20px 0} .me{margin-left:auto;width:fit-content;max-width:90%;background:#dfefe5;padding:9px 14px;border-radius:15px}
 form{position:sticky;bottom:0;background:#f6faf7;padding:10px 0}#note{color:#865223}
 </style>
-<header><h2>又见</h2><small>Gemma 4 · 试聊</small></header>
+<header><h2>又见</h2><small>Gemma 4 · 试聊 2</small></header>
 <input type=password id=owner autocomplete=off placeholder="主控口令 OWNER" aria-label="主控口令">
 <small>消息发给 Cloudflare AI。试聊不写入记忆库，刷新清空页面。</small>
 <section aria-live="polite"></section>
@@ -73,7 +73,9 @@ $('form').onsubmit=async e=>{
  note.textContent='正在等回复…'
  try{
   const r=await fetch('/chat',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key.value.trim()},body:JSON.stringify({text,turns})})
-  if(!r.ok){note.textContent=({401:'请检查 OWNER 口令',503:'请检查 AI 绑定和两把口令',502:'模型暂时没回复，请检查额度或稍后再试'})[r.status]||'未发送成功，请重试';return}
+  if(!r.ok){
+   const data=await r.json().catch(()=>null)
+   note.textContent=data?.hint||({401:'请检查 OWNER 口令',503:'请检查 AI 绑定和两把口令',502:'服务连接失败，请稍后再试'})[r.status]||'未发送成功，请重试';return}
   const {answer}=await r.json()
   line(text,'me');line(answer,'reply')
   turns.push([text,answer.slice(0,1200)])
@@ -85,6 +87,23 @@ $('form').onsubmit=async e=>{
 }
 </script></html>`
 
+function aiFailure(err,send){
+ const hints={
+  3036:'今日免费额度已用完，北京时间早上八点重置',
+  3040:'模型暂时繁忙，稍后再试',
+  3007:'模型请求超时',3008:'请求被中止',
+  5035:'模型要求付费套餐，先不要升级',
+  5018:'账户没有该模型权限',3041:'账户没有该模型权限',
+  3023:'账户暂时无法使用 Workers AI',5016:'请检查模型使用条款',
+  5007:'找不到模型',3042:'模型编号无效',5028:'模型已下线',
+  3006:'请求过长',3003:'请求参数不完整',5004:'输入格式有误'
+ }
+ // Only return known service codes. Never send upstream text or prompts.
+ const code=[err?.code,err?.internalCode,String(err?.message??'').match(/\b(\d{4}):/)?.[1]]
+   .map(Number).find(n=>Object.hasOwn(hints,n))
+ return send({hint:code?hints[code]+' · '+code:'模型调用失败 · AI_CALL'},502)
+}
+
 async function chat(body,ai,send){
  if(!ai?.run)return send({},503)
  const validText=x=>typeof x==='string'&&x.trim().length>0&&x.length<=1200
@@ -94,10 +113,19 @@ async function chat(body,ai,send){
  for(const [u,a] of body.turns)messages.push({role:'user',content:u},{role:'assistant',content:a})
  messages.push({role:'user',content:body.text})
  try{
-  const result=await ai.run('@cf/google/gemma-4-26b-a4b-it',{messages,max_tokens:512})
-  const answer=result?.choices?.[0]?.message?.content??result?.response
-  return typeof answer==='string'&&answer.trim()?send({answer:answer.trim()}):send({},502)
- }catch{return send({},502)}
+  const result=await ai.run('@cf/google/gemma-4-26b-a4b-it',{
+   messages,max_tokens:512,chat_template_kwargs:{enable_thinking:false}
+  })
+  if(result?.errors?.length||result?.error)return aiFailure(result.errors?.[0]??result.error,send)
+  const data=result?.result??result
+  const choice=data?.choices?.[0]
+  const content=choice?.message?.content
+  const parts=Array.isArray(content)?content.filter(p=>p?.type==='text').map(p=>p.text).join(''):content
+  const answer=[parts,data?.response,choice?.text,data?.output_text].find(s=>typeof s==='string'&&s.trim())
+  if(answer)return send({answer:answer.trim()})
+  if(choice?.finish_reason==='length')return send({hint:'输出达到长度上限 · AI_LENGTH'},502)
+  return send({hint:choice?'模型返回了空回复 · AI_EMPTY':'未识别的回复格式 · AI_FORMAT'},502)
+ }catch(err){return aiFailure(err,send)}
 }
 
 export default {async fetch(req,env){
