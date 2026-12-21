@@ -40,3 +40,22 @@ db.exec('UPDATE tasks SET created=created-601000')
 assert.deepEqual(await send('take',DEVICE),{})
 assert.equal((await send('status',OWNER,old)).state,'expired')
 console.log('PASS')
+
+let count=0
+env.AI={run:async(model,{messages})=>{
+ count++
+ assert.equal(model,'@cf/google/gemma-4-26b-a4b-it')
+ assert.equal(messages.length,4)
+ return {choices:[{message:{content:'聊聊看'}}]}
+}}
+const payload={text:'你好',turns:[['hi','hello']]}
+await send('chat',DEVICE,payload,401)
+await send('chat',OWNER,{...payload,text:'x'.repeat(1201)},400)
+assert.equal(count,0)
+assert.equal((await send('chat',OWNER,payload)).answer,'聊聊看')
+assert.equal(count,1)
+env.AI.run=async()=>{throw Error('private')}
+await send('chat',OWNER,payload,502)
+delete env.AI
+await send('chat',OWNER,payload,503)
+console.log('Chat PASS')
