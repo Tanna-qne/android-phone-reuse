@@ -53,6 +53,18 @@
 - 24 小时后结果不可查询，旧数据在下一次提交任务时清理。单次 ping 只证明那一次往返成功。
 - 仓库公开。不得提交真实密钥、设备标识、个人日志、聊天或数据库。禁止把任务内容拼进 shell 执行。当前没有解锁或刷机步骤。
 
+## 进展记录 · 2026-12-21（DSH 接手）
+
+- 本地已重跑 `node test.mjs`，结果 **PASS**（Node v24.21，Python 3.12）。
+- 小米端已装 Termux（GitHub arm64 debug 版 v0.118.3）并 `pkg install python`。
+- `termux-setup-storage` 后进入 `~/storage/downloads` 运行 `python phone.py check`：
+  - `ping {'reply': 'pong'}`
+  - `storage {'free_mib': 72366}`
+  - `battery {'error': 'install_termux_api'}`（Termux:API 尚未安装）
+- 已开启开发者选项 → USB 调试 / USB 调试（安全设置）；USB 的 adb 授权在小米上不稳定，最终用 **无线调试**（配对码配对 + `adb connect`）连上。
+- scrcpy 5.1 已在本机用无线 adb 镜像手机画面并可操作（PC 侧文件，未入库）。
+- **未完成**：Cloudflare Worker 与 D1 尚未部署（本机还没有 Cloudflare 登录/资源），因此 P0 的第 3–5 步（云端往返、iPhone 回执、过期不重领）都未验证。下一步从这里继续。
+
 ## 每轮交付
 
 将修复和对应测试一起提交。报告提交链接、实际运行的命令与结果、真机验证了什么、仍缺什么。若只完成了本地测试，明确标注。下一位接手者应能从第一项未完成的工作继续。
