@@ -59,3 +59,21 @@ await send('chat',OWNER,payload,502)
 delete env.AI
 await send('chat',OWNER,payload,503)
 console.log('Chat PASS')
+
+env.AI={run:async(_,opts)=>{
+ assert.equal(opts.chat_template_kwargs.enable_thinking,false)
+ return {result:{choices:[{message:{content:[{type:'text',text:'ok'}]}}]}}
+}}
+assert.equal((await send('chat',OWNER,payload)).answer,'ok')
+for(const [data,code] of [
+ [{errors:[{code:3036}]},'3036'],
+ [{choices:[{message:{content:null},finish_reason:'length'}]},'AI_LENGTH'],
+ [{choices:[{message:{content:''}}]},'AI_EMPTY'],[{},'AI_FORMAT']
+]){
+ env.AI.run=async()=>data
+ assert.ok((await send('chat',OWNER,payload,502)).hint.endsWith(code))
+}
+env.AI.run=async()=>{throw Error('3040: '+OWNER)}
+const msg=(await send('chat',OWNER,payload,502)).hint
+assert.ok(msg.endsWith('3040')&&!msg.includes(OWNER))
+console.log('Diagnostics PASS')
