@@ -97,9 +97,9 @@ assert.ok(modelInput.includes(note))
 assert.equal((await ask('忘记 1')).reset,true)
 await ask('接着聊')
 assert.ok(!modelInput.includes(note))
-for(let n=0;n<8;n++)await ask('记住：测试'+n)
+for(let n=0;n<64;n++)await ask('记住：测试'+n)
 assert.match((await ask('记住：满了')).answer,/已满/)
-assert.equal(db.prepare('SELECT count(*) n FROM again_notes').get().n,8)
+assert.equal(db.prepare('SELECT count(*) n FROM again_notes').get().n,64)
 const html=await (await worker.fetch(new Request('https://example.org/chat'),env)).text()
 const script=html.split('<script>')[1].split('</script>')[0]
 const elements={}
@@ -130,7 +130,7 @@ assert.equal(preflight.status,204)
 assert.equal(preflight.headers.get('Access-Control-Allow-Origin'),origin8)
 assert.equal((await linkedRequest({},OWNER,'https://other.example')).status,403)
 assert.equal((await linkedRequest({},DEVICE)).status,401)
-assert.deepEqual(await (await linkedRequest({check:true})).json(),{ready:true})
+assert.deepEqual(await (await linkedRequest({check:true})).json(),{ready:true,version:4})
 const linkedBody={context:'{}',text:'来几张卡',turns:[]}
 assert.equal((await linkedRequest({...linkedBody,context:OWNER})).status,400)
 for(const result of [{tool_calls:[{name:'review',arguments:{count:2}}]},{choices:[{message:{tool_calls:[{function:{name:'review',arguments:'{"count":2}'}}]}}]}]){
@@ -140,3 +140,57 @@ for(const result of [{tool_calls:[{name:'review',arguments:{count:2}}]},{choices
 env.AI.run=async()=>({tool_calls:[{name:'unknown',arguments:{}}]})
 assert.equal((await linkedRequest(linkedBody)).status,422)
 console.log('Linked chat access and suggestions PASS')
+
+// Synthetic data only. No live model, credentials or production database.
+db.exec('DELETE FROM again_notes')
+let inputs=[],seen=[]
+for(const n of ['通勤更喜欢轨道交通','想背词','练听力','学金融','先做小题','先看图'])await ask('记住：'+n)
+env.AI.run=async(model,params)=>{
+ seen.push(model)
+ if(model.includes('embedding')){
+  inputs.push(params.text)
+  return {data:params.text.map(x=>/地铁|轨道交通/.test(x)?[1,0]:[0,1])}
+ }
+ modelInput=JSON.stringify(params.messages)
+ return {response:'好'}
+}
+const query11=text=>linkedRequest({...linkedBody,text})
+await query11('坐地铁怎么样')
+assert.match(modelInput,/轨道交通/)
+assert.doesNotMatch(modelInput,/练听力/)
+assert.match(seen.at(-1),/gemma/)
+await query11('帮我安排一周计划')
+assert.equal(inputs[1].length,1)
+assert.match(seen.at(-1),/qwen3.8/)
+const oldRun=env.AI.run
+env.AI.run=async(model,params)=>{
+ if(model.includes('qwen'))throw Error('offline')
+ return oldRun(model,params)
+}
+assert.equal((await (await query11('分析一下轨道交通')).json()).answer,'好')
+assert.match(modelInput,/轨道交通/)
+const oldId=db.prepare("SELECT id FROM again_notes WHERE note LIKE '通勤%'").get().id
+await ask('忘记 '+oldId)
+assert(!db.prepare('SELECT 1 FROM again_vec WHERE id=?').get(oldId))
+env.AI.run=oldRun
+await query11('我好累先别帮我安排计划')
+assert.doesNotMatch(modelInput,/轨道交通/)
+assert.match(seen.at(-1),/gemma/)
+const cn=ms=>new Date(ms+28800000).toISOString().slice(0,10)
+const fb={feedback:{day:cn(Date.now()),goal:0,counts:[1,3,0,1]}}
+assert.equal((await linkedRequest(fb,DEVICE)).status,401)
+assert.equal((await linkedRequest({feedback:{goal:1,counts:[1,'raw',2,3]}})).status,400)
+for(let i=0;i<2;i++)assert.equal((await linkedRequest(fb)).status,200)
+assert.equal(db.prepare('SELECT sum(retry) n FROM again_feedback').get().n,3)
+const calls=seen.length
+for(let i=0;i<2;i++)await worker.scheduled({scheduledTime:Date.now()+86400000},env)
+assert.match(db.prepare('SELECT summary FROM again_review WHERE goal=0').get().summary,/换个例子/)
+assert.equal(db.prepare('SELECT count(*) n FROM again_review').get().n,1)
+assert.equal(seen.length,calls)
+await worker.scheduled({scheduledTime:Date.now()+8*86400000},env)
+assert.equal(db.prepare('SELECT count(*) n FROM again_review').get().n,0)
+await linkedRequest(fb)
+assert.deepEqual(await (await linkedRequest({feedback:'erase'})).json(),{erased:true})
+assert.equal(db.prepare('SELECT count(*) n FROM again_feedback').get().n,0)
+assert.equal(db.prepare('SELECT count(*) n FROM again_notes').get().n,5)
+console.log('Semantic selection, caching, fallback, routing, Beijing rollup and removal PASS')
