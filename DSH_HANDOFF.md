@@ -87,6 +87,15 @@
 - 已改控制页：请求进行中禁用按钮防连点；仅把任务编号存 localStorage，刷新后恢复编号（不存口令）；已排队/已完成/已过期/请求失败分开显示。
 - **未完成**：Cloudflare Worker 与 D1 尚未部署（本机还没有 Cloudflare 登录/资源），因此 P0 的第 3–5 步（云端往返、iPhone 回执、过期不重领）都未验证。下一步从这里继续。
 
+## 进展记录 · 2026-12-21 下午（DSH）
+
+- Cloudflare 已由用户本人授权（`wrangler login` 成功）。
+- 在该账号下**独立**创建：D1 数据库 `android-phone-reuse`（schema.sql 已 apply）、Worker `android-phone-reuse`（已部署，`workers.dev` 默认域名）。未改動 `again-core`、`again-memory`。
+- 两个 Secret（OWNER / DEVICE）已通过 `wrangler secret bulk` 设置，值只在用户本机的文件里，未入库、未寫進文檔。
+- **阻塞：手機在中國大陸網絡直接訪問 `*.workers.dev` 打不開**。電腦端直連是 TLS 握手失敗（000）；電腦經代理（龍貓雲）可達，Worker 首頁 200，`POST /add` 可建立任務（返回 id），錯誤口令 401 正常。
+- 已試：給電腦上的代理開 LAN、放行防火牆 7899，電腦本機經 LAN IP 測 Worker 200。尚未確認 iPhone / 小米能否連到電腦這個代理位址，也未做真機往返。
+- 下一步待商量：找一個**手機（iPhone + 小米）在大陸能直接訪問的入口**（自訂域名、中轉、手機 VPN 皆可），再跑 P0 的 ping 往返。
+
 ## 每轮交付
 
 将修复和对应测试一起提交。报告提交链接、实际运行的命令与结果、真机验证了什么、仍缺什么。若只完成了本地测试，明确标注。下一位接手者应能从第一项未完成的工作继续。

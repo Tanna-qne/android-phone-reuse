@@ -1,0 +1,8 @@
+name = "android-phone-reuse"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "android-phone-reuse"
+database_id = "5aa5ee0b-fcbb-4c5e-8d13-1d5218967680"
