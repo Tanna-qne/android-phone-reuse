@@ -79,10 +79,12 @@
 - 小米端已装 Termux（GitHub arm64 debug 版 v0.118.3）并 `pkg install python`。
 - `termux-setup-storage` 后进入 `~/storage/downloads` 运行 `python phone.py check`：
   - `ping {'reply': 'pong'}`
-  - `storage {'free_mib': 72366}`
+  - `storage {'free_mib': <redacted>}`
   - `battery {'error': 'install_termux_api'}`（Termux:API 尚未安装）
 - 已开启开发者选项 → USB 调试 / USB 调试（安全设置）；USB 的 adb 授权在小米上不稳定，最终用 **无线调试**（配对码配对 + `adb connect`）连上。
 - scrcpy 5.1 已在本机用无线 adb 镜像手机画面并可操作（PC 侧文件，未入库）。
+- 已修 `phone.py`：入口提取为 `main()`，单次模式连接/鉴权/响应/回传失败返回非零，空闲与已回传输出仍分开；新增 `test_phone.py`（unittest，7 个用例）全过；`node test.mjs` PASS。
+- 已改控制页：请求进行中禁用按钮防连点；仅把任务编号存 localStorage，刷新后恢复编号（不存口令）；已排队/已完成/已过期/请求失败分开显示。
 - **未完成**：Cloudflare Worker 与 D1 尚未部署（本机还没有 Cloudflare 登录/资源），因此 P0 的第 3–5 步（云端往返、iPhone 回执、过期不重领）都未验证。下一步从这里继续。
 
 ## 每轮交付

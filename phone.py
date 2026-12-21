@@ -11,6 +11,8 @@ import time
 import urllib.request
 from urllib.parse import urlsplit
 
+ERROR_TYPES = (OSError, ValueError, KeyError, TypeError)
+
 def run(kind):
     if kind == 'ping':
         return {'reply': 'pong'}
@@ -57,23 +59,45 @@ def once(post):
     post('/done', {'id':job['id'], 'lease':job['lease'], 'result':result})
     return '已回传 '+job['kind']
 
-if __name__ == '__main__':
-    if sys.argv[1:] == ['keys']:
+def main(argv=None, post_factory=worker, prompt=input, read_secret=getpass.getpass,
+         sleep=time.sleep, out=print):
+    """Entry point. Returns 0 on idle/success, non-zero on any failure.
+
+    Single-run mode exits non-zero on connection, auth, response or report
+    failure so automation cannot mistake it for an idle run. Loop mode keeps
+    the original retry/back-off behaviour.
+    """
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv == ['keys']:
         for name in ('OWNER','DEVICE'):
             print(name, secrets.token_hex(32))
-    elif sys.argv[1:] == ['check']:
+        return 0
+    if argv == ['check']:
         for kind in ('ping','storage','battery'):
             print(kind,run(kind))
-    else:
-        post = worker(input('Worker 根地址：').strip(), getpass.getpass('DEVICE：').strip())
-        delay = 60
-        while True:
-            try:
-                print(once(post),flush=True)
-                delay = 60
-            except (OSError,ValueError,KeyError,TypeError) as exc:
-                print('连接失败',getattr(exc,'code',type(exc).__name__),flush=True)
-                delay = min(delay*2,900)
-            if '--loop' not in sys.argv:
-                break
-            time.sleep(delay)
+        return 0
+    loop = '--loop' in argv
+    try:
+        post = post_factory(prompt('Worker 根地址：').strip(),
+                            read_secret('DEVICE：').strip())
+    except ERROR_TYPES as exc:
+        out('连接失败', getattr(exc,'code',type(exc).__name__), flush=True)
+        return 1
+    delay = 60
+    while True:
+        try:
+            out(once(post), flush=True)
+            delay = 60
+        except ERROR_TYPES as exc:
+            out('连接失败', getattr(exc,'code',type(exc).__name__), flush=True)
+            delay = min(delay*2,900)
+            if not loop:
+                return 1
+            sleep(delay)
+            continue
+        if not loop:
+            return 0
+        sleep(delay)
+
+if __name__ == '__main__':
+    raise SystemExit(main())
