@@ -46,7 +46,8 @@ def worker(url, key):
     def post(path, data):
         request = urllib.request.Request(url.rstrip('/') + path,
             json.dumps(data).encode(), headers={'Content-Type':'application/json',
-            'Authorization':'Bearer '+key})
+            'Authorization':'Bearer '+key,
+            'User-Agent':'android-phone-reuse/1.0'})
         with client.open(request,timeout=15) as response:
             return json.loads(response.read(4096))
     return post
