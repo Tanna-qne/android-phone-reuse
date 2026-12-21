@@ -10,7 +10,7 @@ db.exec(readFileSync('schema.sql','utf8'))
 const OWNER='a'.repeat(64), DEVICE='b'.repeat(64)
 const env={OWNER,DEVICE,DB:{prepare(sql){
  const s=db.prepare(sql)
- return {bind(...args){return {first:()=>s.get(...args),run:()=>({meta:s.run(...args)})}}}
+ return {run:()=>s.run(),first:()=>s.get(),all:()=>({results:s.all()}),bind(...args){return {first:()=>s.get(...args),run:()=>({meta:s.run(...args)})}}}
 }}}
 const send=async(path,key,data={},status=200)=>{
  const req=new Request('https://example.org/'+path,{method:'POST',body:JSON.stringify(data),headers:{Authorization:'Bearer '+key}})
@@ -77,3 +77,46 @@ env.AI.run=async()=>{throw Error('3040: '+OWNER)}
 const msg=(await send('chat',OWNER,payload,502)).hint
 assert.ok(msg.endsWith('3040')&&!msg.includes(OWNER))
 console.log('Diagnostics PASS')
+
+const ask=(text,status=200)=>send('chat',OWNER,{text,turns:[]},status)
+delete env.AI
+await send('chat',DEVICE,{text:'查看记忆',turns:[]},401)
+assert.match((await ask('查看记忆')).answer,/还没有/)
+const note="I can't start."
+for(const prefix of ['记住：','记住: '])assert.match((await ask(prefix+note)).answer,/#1。/)
+assert.equal(db.prepare('SELECT count(*) n FROM again_notes').get().n,1)
+assert.match((await ask('记住：'+'中'.repeat(161))).answer,/160/)
+await ask('记住：'+DEVICE,400)
+assert.match((await ask('查看记忆')).answer,/can't/)
+let modelInput
+env.AI={run:async(_,opts)=>{modelInput=JSON.stringify(opts.messages);return {response:'OK'}}}
+await ask('接着聊')
+assert.ok(modelInput.includes(note))
+await ask('我想忘记 1')
+assert.ok(modelInput.includes(note))
+assert.equal((await ask('忘记 1')).reset,true)
+await ask('接着聊')
+assert.ok(!modelInput.includes(note))
+for(let n=0;n<8;n++)await ask('记住：测试'+n)
+assert.match((await ask('记住：满了')).answer,/已满/)
+assert.equal(db.prepare('SELECT count(*) n FROM again_notes').get().n,8)
+const html=await (await worker.fetch(new Request('https://example.org/chat'),env)).text()
+const script=html.split('<script>')[1].split('</script>')[0]
+const elements={}
+const document={querySelector:k=>elements[k]??={},createElement:()=>({})}
+const form=document.querySelector('form')
+let lines=[]
+Object.assign(document.querySelector('section'),{append:p=>lines.push(p.textContent),replaceChildren:()=>{lines=[]}})
+form.scrollIntoView=()=>{}
+document.querySelector('#owner').value=OWNER
+const mockFetch=(url,options)=>worker.fetch(new Request('https://example.org'+url,options),env)
+new Function('document','fetch',script)(document,mockFetch)
+for(const value of ['查看记忆','继续','忘记 3']){
+ document.querySelector('textarea').value=value
+ await form.onsubmit({preventDefault(){}})
+ assert.equal(document.querySelector('#note').textContent,'')
+}
+assert.equal(lines.length,2)
+assert.match(lines[1],/已删除/)
+assert.ok(!modelInput.includes('查看记忆'))
+console.log('Owner memory and page interaction PASS')
