@@ -38,17 +38,81 @@ function valid(k,x){
  if(k==='storage')return Number.isSafeInteger(x.free_mib)&&x.free_mib>=0
  return k==='battery'&&((Number.isInteger(x.percent)&&x.percent>=0&&x.percent<=100)||['install_termux_api','battery_unavailable'].includes(x.error))
 }
+const chatPage = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>又见 · 试聊</title>
+<style>
+*{box-sizing:border-box}body{background:#f6faf7;color:#143f32;font:17px/1.65 system-ui;margin:auto;padding:20px;max-width:580px}
+header,form{display:flex;align-items:center;justify-content:space-between;gap:10px}small,a{color:#507567;font-size:14px}
+button,input,textarea{border:1px solid #cbded3;border-radius:14px;padding:12px;font:inherit;min-width:0}
+input,textarea{width:100%}button{background:#186648;color:white;white-space:nowrap}button:disabled{opacity:.55}
+p{white-space:pre-wrap;overflow-wrap:anywhere;margin:20px 0} .me{margin-left:auto;width:fit-content;max-width:90%;background:#dfefe5;padding:9px 14px;border-radius:15px}
+form{position:sticky;bottom:0;background:#f6faf7;padding:10px 0}#note{color:#865223}
+</style>
+<header><h2>又见</h2><small>Gemma 4 · 试聊</small></header>
+<input type=password id=owner autocomplete=off placeholder="主控口令 OWNER" aria-label="主控口令">
+<small>消息发给 Cloudflare AI。试聊不写入记忆库，刷新清空页面。</small>
+<section aria-live="polite"></section>
+<div id=note role=status></div>
+<form><textarea rows=2 maxlength=1200 required placeholder="想说什么都行" aria-label="消息"></textarea><button>发送</button></form>
+<script>
+const $=s=>document.querySelector(s), turns=[]
+function line(content,style){
+ const p=document.createElement('p')
+ p.className=style
+ p.textContent=content
+ $('section').append(p)
+}
+$('form').onsubmit=async e=>{
+ e.preventDefault()
+ const key=$('#owner'), input=$('textarea'), btn=$('button'), note=$('#note')
+ const text=input.value.trim()
+ if(!text||btn.disabled)return
+ if(!/^[a-f0-9]{64}$/.test(key.value.trim())){note.textContent='请填入 OWNER 口令';return}
+ btn.disabled=input.disabled=true
+ note.textContent='正在等回复…'
+ try{
+  const r=await fetch('/chat',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key.value.trim()},body:JSON.stringify({text,turns})})
+  if(!r.ok){note.textContent=({401:'请检查 OWNER 口令',503:'请检查 AI 绑定和两把口令',502:'模型暂时没回复，请检查额度或稍后再试'})[r.status]||'未发送成功，请重试';return}
+  const {answer}=await r.json()
+  line(text,'me');line(answer,'reply')
+  turns.push([text,answer.slice(0,1200)])
+  if(turns.length>3)turns.shift()
+  input.value='';key.hidden=true;note.textContent=''
+  $('form').scrollIntoView({block:'end'})
+ }catch{note.textContent='连接中断，消息还在输入框里'}
+ finally{btn.disabled=input.disabled=false}
+}
+</script></html>`
+
+async function chat(body,ai,send){
+ if(!ai?.run)return send({},503)
+ const validText=x=>typeof x==='string'&&x.trim().length>0&&x.length<=1200
+ if(!validText(body.text)||!Array.isArray(body.turns)||body.turns.length>3||
+    !body.turns.every(t=>Array.isArray(t)&&t.length===2&&t.every(validText)))return send({},400)
+ const messages=[{role:'system',content:'你叫又见，像一个有分寸的老朋友。说自然的中文，平时话少，聊得开心可以接梗，对方疲惫时收起玩笑。先回应具体的事，别给人贴标签。只想倾诉时不派任务。遇到困难想继续时，直接帮忙做一小部分，必要时只问一个能改变下一步的问题。中断后回来不追债。除非要求展开，尽量三句话内。你只看得到当前对话，不能访问文件、联网、记住下次、改计划或发提醒，不虚构行动或进度。'}]
+ for(const [u,a] of body.turns)messages.push({role:'user',content:u},{role:'assistant',content:a})
+ messages.push({role:'user',content:body.text})
+ try{
+  const result=await ai.run('@cf/google/gemma-4-26b-a4b-it',{messages,max_tokens:512})
+  const answer=result?.choices?.[0]?.message?.content??result?.response
+  return typeof answer==='string'&&answer.trim()?send({answer:answer.trim()}):send({},502)
+ }catch{return send({},502)}
+}
+
 export default {async fetch(req,env){
  const path=new URL(req.url).pathname
  const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"}
  const send=(v={},status=200)=>Response.json(v,{status,headers})
  if(req.method==='GET'&&path==='/')return new Response(page,{headers:{...headers,'Content-Type':'text/html;charset=utf-8'}})
- if(req.method!=='POST'||!['/add','/status','/take','/done'].includes(path))return send({},404)
+ if(req.method==='GET'&&path==='/chat')return new Response(chatPage,{headers:{...headers,'Content-Type':'text/html;charset=utf-8'}})
+ if(req.method!=='POST'||!['/chat','/add','/status','/take','/done'].includes(path))return send({},404)
  const {DB,OWNER,DEVICE}=env
  if(!DB||OWNER===DEVICE||![OWNER,DEVICE].every(v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)))return send({},503)
  if(!await auth(req.headers.get('Authorization')||'','Bearer '+(['/take','/done'].includes(path)?DEVICE:OWNER)))return send({},401)
  const body=await req.json().catch(()=>null)
  if(!body||typeof body!=='object')return send({},400)
+ if(path==='/chat')return chat(body,env.AI,send)
  const now=Date.now(),cut=now-600000
  const query=(sql,...v)=>DB.prepare(sql).bind(...v)
  if(path==='/add'){
